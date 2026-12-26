@@ -23,11 +23,15 @@ public struct WindowState {
     public var vCenterIdx: Int
     public var currentZone: String?
 
-    /// The frame the window actually occupied after the last frame applied to it (a snap
-    /// or a stack re-fan). Apps with hard minimum sizes or size quantization (Spotify,
-    /// terminals) settle off-slot, so this is what distinguishes "the app refused our
-    /// frame" from "the user moved the window". Cleared on zone eviction; nil until
-    /// first snapped.
+    /// The frame Islands last asked for. In-place checks compare against this record rather
+    /// than recomputing the slot, whose geometry may have moved on since (a member joined or
+    /// left, the Dock changed). Cleared on zone eviction; nil until first snapped.
+    public var requestedFrame: CGRect?
+
+    /// The frame the window actually occupied after the last frame applied to it. Apps with
+    /// hard minimum sizes or size quantization (Spotify, terminals) settle off-slot, so this
+    /// is what distinguishes "the app refused our frame" from "the user moved the window".
+    /// Cleared on zone eviction; nil until first snapped.
     public var settledFrame: CGRect?
 
     public init(
@@ -38,6 +42,7 @@ public struct WindowState {
         hCenterIdx: Int = 1,
         vCenterIdx: Int = 1,
         currentZone: String? = nil,
+        requestedFrame: CGRect? = nil,
         settledFrame: CGRect? = nil
     ) {
         self.hIdx = hIdx
@@ -47,7 +52,17 @@ public struct WindowState {
         self.hCenterIdx = hCenterIdx
         self.vCenterIdx = vCenterIdx
         self.currentZone = currentZone
+        self.requestedFrame = requestedFrame
         self.settledFrame = settledFrame
+    }
+
+    /// Names the slot this state occupies. States that cover the same rectangle share a key:
+    /// full size exists both as an edge slot and as the first centered slot, and two
+    /// full-size windows belong in one stack however each got there.
+    public func slotKey(horizontal: AxisLayout, vertical: AxisLayout) -> String {
+        let h = hCentered && hCenterIdx != 1 ? "ch\(hCenterIdx)" : "h\(hCentered ? horizontal.fullEdgeIndex : hIdx)"
+        let v = vCentered && vCenterIdx != 1 ? "cv\(vCenterIdx)" : "v\(vCentered ? vertical.fullEdgeIndex : vIdx)"
+        return "\(h)_\(v)"
     }
 }
 

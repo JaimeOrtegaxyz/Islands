@@ -234,6 +234,9 @@ final class SettingsStore {
         snapProfile: SnapProfile,
         stackMarker: StackMarkerStyle
     ) -> AppSettingsSnapshot {
+        // A stored value can carry bits this version doesn't know; on their own they would register
+        // as no modifier at all, and take the bare arrow keys.
+        let baseModifiers = baseModifiers.intersection(.all)
         let normalizedBase = baseModifiers.isValidBaseShortcut ? baseModifiers : Self.defaultSnapshot.baseModifiers
         let extraOptions = ModifierSet.extraModifierOptions(excluding: normalizedBase)
 

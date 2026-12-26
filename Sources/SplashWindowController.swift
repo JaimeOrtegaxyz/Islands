@@ -96,6 +96,12 @@ final class SplashWindowController: NSWindowController {
         self.player = player
         self.playerLayer = playerLayer
 
+        // Setup continues when the splash ends, so a video that stalls must not hold it up.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 15) { [weak self] in
+            guard let self, !self.didFinish else { return }
+            self.fadeOutAndFinish()
+        }
+
         window.alphaValue = 0
         window.orderFrontRegardless()
         NSApp.activate(ignoringOtherApps: true)

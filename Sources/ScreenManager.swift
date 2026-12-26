@@ -18,22 +18,10 @@ final class ScreenManager {
         screens = NSScreen.screens
     }
 
-    /// Get the visible frame (excluding menu bar/dock) of the screen containing a point
-    func screenFrame(for point: CGPoint) -> CGRect? {
-        guard let screen = screen(for: point) else { return nil }
-        return visibleFrame(of: screen)
-    }
-
     /// Get the visible frame of the screen containing most of a window frame.
     func screenFrame(for windowFrame: CGRect) -> CGRect? {
         guard let screen = screen(for: windowFrame) else { return nil }
         return visibleFrame(of: screen)
-    }
-
-    /// Get a stable screen identifier
-    func screenID(for point: CGPoint) -> String {
-        guard let screen = screen(for: point) else { return "unknown" }
-        return stableID(for: screen)
     }
 
     /// Get a stable screen identifier for the screen containing most of a window frame.
@@ -46,9 +34,22 @@ final class ScreenManager {
         return stableID(for: screen)
     }
 
-    /// Find the screen to the east of the screen containing a point
-    func screenToEast(of point: CGPoint) -> NSScreen? {
-        guard let current = screen(for: point) else { return nil }
+    /// The connected display with this identifier, if it is connected.
+    func screen(withID id: String) -> NSScreen? {
+        screens.first { stableID(for: $0) == id }
+    }
+
+    /// Whether a frame covers a whole display, menu bar included — as full screen does. On a
+    /// display with neither menu bar nor Dock, a maximized window does too.
+    func coversDisplay(_ frame: CGRect) -> Bool {
+        guard let screen = screen(for: frame) else { return false }
+        return frame.width >= screen.frame.width - 1 && frame.height >= screen.visibleFrame.height - 1
+            && (frame.height > screen.visibleFrame.height + 1 || screen.visibleFrame.height >= screen.frame.height - 1)
+    }
+
+    /// Find the screen to the east of the screen containing most of a window
+    func screenToEast(of windowFrame: CGRect) -> NSScreen? {
+        guard let current = screen(for: windowFrame) else { return nil }
         let currentFrame = current.frame
         // Find the screen whose left edge is closest to (and to the right of) the current screen's right edge
         var best: NSScreen?
@@ -67,9 +68,9 @@ final class ScreenManager {
         return best
     }
 
-    /// Find the screen above (north of) the screen containing a point
-    func screenToNorth(of point: CGPoint) -> NSScreen? {
-        guard let current = screen(for: point) else { return nil }
+    /// Find the screen above (north of) the screen containing most of a window
+    func screenToNorth(of windowFrame: CGRect) -> NSScreen? {
+        guard let current = screen(for: windowFrame) else { return nil }
         let currentFrame = current.frame
         // In NSScreen coords (bottom-left origin), "above" means higher Y values
         var best: NSScreen?
@@ -88,9 +89,9 @@ final class ScreenManager {
         return best
     }
 
-    /// Find the screen below (south of) the screen containing a point
-    func screenToSouth(of point: CGPoint) -> NSScreen? {
-        guard let current = screen(for: point) else { return nil }
+    /// Find the screen below (south of) the screen containing most of a window
+    func screenToSouth(of windowFrame: CGRect) -> NSScreen? {
+        guard let current = screen(for: windowFrame) else { return nil }
         let currentFrame = current.frame
         // In NSScreen coords (bottom-left origin), "below" means lower Y values
         var best: NSScreen?
@@ -109,9 +110,9 @@ final class ScreenManager {
         return best
     }
 
-    /// Find the screen to the west of the screen containing a point
-    func screenToWest(of point: CGPoint) -> NSScreen? {
-        guard let current = screen(for: point) else { return nil }
+    /// Find the screen to the west of the screen containing most of a window
+    func screenToWest(of windowFrame: CGRect) -> NSScreen? {
+        guard let current = screen(for: windowFrame) else { return nil }
         let currentFrame = current.frame
         var best: NSScreen?
         var bestDist = CGFloat.greatestFiniteMagnitude
@@ -148,8 +149,11 @@ final class ScreenManager {
                 return s
             }
         }
-        // Fallback: find nearest screen
-        return screens.first
+        func distance(to screen: NSScreen) -> CGFloat {
+            let frame = frameInTopLeftCoordinates(for: screen)
+            return hypot(max(frame.minX - point.x, 0, point.x - frame.maxX), max(frame.minY - point.y, 0, point.y - frame.maxY))
+        }
+        return screens.min { distance(to: $0) < distance(to: $1) }
     }
 
     private func screen(for windowFrame: CGRect) -> NSScreen? {
@@ -190,8 +194,13 @@ final class ScreenManager {
         )
     }
 
+    /// The display's own UUID. Its name, position and resolution all change while it stays the
+    /// same display — on wake, on rearranging, on plugging in another one.
     private func stableID(for screen: NSScreen) -> String {
-        let frame = screen.frame
-        return "\(screen.localizedName)_\(Int(frame.origin.x))_\(Int(frame.origin.y))_\(Int(frame.width))x\(Int(frame.height))"
+        let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID
+        if let number, let uuid = CGDisplayCreateUUIDFromDisplayID(number)?.takeRetainedValue() {
+            return CFUUIDCreateString(nil, uuid) as String
+        }
+        return screen.localizedName
     }
 }

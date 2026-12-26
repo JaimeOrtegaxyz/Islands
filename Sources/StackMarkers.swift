@@ -40,13 +40,13 @@ final class StackMarkerController {
     private var switcherZone: String?
     private lazy var switcher: SwitcherPanel = {
         let panel = SwitcherPanel()
-        panel.onSelect = { [weak self] index in
+        panel.onSelect = { [weak self] id in
             guard let self, let zoneKey = self.switcherZone else { return }
-            self.select(index, in: zoneKey)
+            self.onSelect?(zoneKey, id)
         }
-        panel.onReorder = { [weak self] from, to in
+        panel.onReorder = { [weak self] id, to in
             guard let self, let zoneKey = self.switcherZone else { return }
-            self.reorder(from: from, to: to, in: zoneKey)
+            self.reorder(id, to: to, in: zoneKey)
         }
         return panel
     }()
@@ -80,11 +80,24 @@ final class StackMarkerController {
         if switcherZone == zoneKey, switcher.isShowing { refreshSwitcher(zoneKey) }
     }
 
+    func isShowing(zoneKey: String) -> Bool {
+        markers[zoneKey]?.panel.isVisible == true
+    }
+
     /// Put a stack's marker directly above its front window. Only our own panel moves; the
-    /// windows are untouched.
-    func restack(zoneKey: String) {
+    /// windows are untouched. With the current window `order` at hand, a marker already there is
+    /// left alone.
+    func restack(zoneKey: String, order: [CGWindowID]? = nil) {
         guard let marker = markers[zoneKey], marker.panel.isVisible else { return }
+        if let order, let front = order.firstIndex(of: marker.frontID), front > 0,
+           order[front - 1] == CGWindowID(marker.panel.windowNumber) { return }
         marker.panel.order(.above, relativeTo: Int(marker.frontID))
+    }
+
+    /// Take a marker down if it is on screen when none of its windows are. It comes back with them.
+    func removeIfStray(zoneKey: String, order: [CGWindowID]) {
+        guard let marker = markers[zoneKey], order.contains(CGWindowID(max(0, marker.panel.windowNumber))) else { return }
+        remove(zoneKey: zoneKey)
     }
 
     func remove(zoneKey: String) {
@@ -114,12 +127,12 @@ final class StackMarkerController {
         switch style {
         case .tabs:
             let tabs = TabsView()
-            tabs.onSelect = { [weak self] index in self?.select(index, in: zoneKey) }
-            tabs.onReorder = { [weak self] from, to in self?.reorder(from: from, to: to, in: zoneKey) }
+            tabs.onSelect = { [weak self] id in self?.onSelect?(zoneKey, id) }
+            tabs.onReorder = { [weak self] id, to in self?.reorder(id, to: to, in: zoneKey) }
             panel.install(content: tabs, backdrop: makeBackdrop(material: .menu, cornerRadius: (style.bandHeight - 2) / 2))
         case .slim:
             let dashes = DashesView()
-            dashes.onSelect = { [weak self] index in self?.select(index, in: zoneKey) }
+            dashes.onSelect = { [weak self] id in self?.onSelect?(zoneKey, id) }
             panel.install(content: dashes, backdrop: nil)
         }
         return panel
@@ -167,7 +180,7 @@ final class StackMarkerController {
     }
 
     private func content(of marker: Marker) -> (entries: [MarkerEntry], front: Int) {
-        let entries = marker.members.map(visuals.entry(for:))
+        let entries = marker.members.map { visuals.entry(for: $0, tinted: style == .slim) }
         let front = marker.members.firstIndex { $0.id == marker.frontID } ?? 0
         return (entries, front)
     }
@@ -177,14 +190,9 @@ final class StackMarkerController {
         CGRect(x: slot.minX, y: slot.minY, width: slot.width, height: slot.height - style.bandHeight)
     }
 
-    private func select(_ index: Int, in zoneKey: String) {
-        guard let members = markers[zoneKey]?.members, members.indices.contains(index) else { return }
-        onSelect?(zoneKey, members[index].id)
-    }
-
-    private func reorder(from: Int, to: Int, in zoneKey: String) {
-        guard let members = markers[zoneKey]?.members else { return }
-        onReorder?(zoneKey, StackMarkerLayout.moving(members.map(\.id), from: from, to: to))
+    private func reorder(_ id: CGWindowID, to: Int, in zoneKey: String) {
+        guard let ids = markers[zoneKey]?.members.map(\.id), let from = ids.firstIndex(of: id) else { return }
+        onReorder?(zoneKey, StackMarkerLayout.moving(ids, from: from, to: to))
     }
 }
 
@@ -192,6 +200,7 @@ final class StackMarkerController {
 
 /// What a marker draws for one window.
 private struct MarkerEntry {
+    let id: CGWindowID
     let title: String
     let appName: String
     let icon: NSImage
@@ -203,17 +212,23 @@ private struct MarkerEntry {
 
 /// Icons, names and tints per app, computed once per process.
 private final class AppVisuals {
-    private struct Visual {
+    private final class Visual {
         let name: String
         let icon: NSImage
-        let tint: NSColor?
+        /// Only the slim style asks for it, and it takes drawing and scanning the icon.
+        private(set) lazy var tint = AppVisuals.tint(of: icon)
+
+        init(name: String, icon: NSImage) {
+            self.name = name
+            self.icon = icon
+        }
     }
 
     private var cache: [pid_t: Visual] = [:]
 
-    func entry(for member: StackMarkerMember) -> MarkerEntry {
+    func entry(for member: StackMarkerMember, tinted: Bool) -> MarkerEntry {
         let visual = visual(for: member.pid)
-        return MarkerEntry(title: member.title, appName: visual.name, icon: visual.icon, tint: visual.tint)
+        return MarkerEntry(id: member.id, title: member.title, appName: visual.name, icon: visual.icon, tint: tinted ? visual.tint : nil)
     }
 
     func prune(keeping pids: Set<pid_t>) {
@@ -224,13 +239,13 @@ private final class AppVisuals {
         if let cached = cache[pid] { return cached }
         let app = NSRunningApplication(processIdentifier: pid)
         let icon = app?.icon ?? NSWorkspace.shared.icon(for: .applicationBundle)
-        let visual = Visual(name: app?.localizedName ?? "", icon: icon, tint: Self.tint(of: icon))
+        let visual = Visual(name: app?.localizedName ?? "", icon: icon)
         cache[pid] = visual
         return visual
     }
 
     /// The icon's dominant colour (see `IconTint`), nudged so a 4pt dash of it stays visible.
-    private static func tint(of icon: NSImage) -> NSColor? {
+    fileprivate static func tint(of icon: NSImage) -> NSColor? {
         let side = 32
         guard let rep = NSBitmapImageRep(
             bitmapDataPlanes: nil, pixelsWide: side, pixelsHigh: side,
@@ -330,7 +345,12 @@ private class OverlayPanel: NSPanel {
         isReleasedWhenClosed = false
         hidesOnDeactivate = false
         animationBehavior = .none
-        collectionBehavior = [.ignoresCycle]
+        // Transient: Mission Control leaves it out instead of laying it out as a window of its own.
+        collectionBehavior = [.transient, .ignoresCycle]
+        // "Hide Others" in another app would hide it, and nothing would bring it back.
+        canHide = false
+        // Set explicitly, a click counts anywhere in the panel, not only on drawn pixels.
+        ignoresMouseEvents = false
     }
 
     override var canBecomeKey: Bool { false }
@@ -362,14 +382,21 @@ private final class MarkerPanel: OverlayPanel {
 
 /// Press, then either release (a click) or move past a small threshold (a drag to reorder).
 private struct DragTracker {
+    /// What a finished gesture asks for.
+    enum Outcome { case select(CGWindowID), reorder(CGWindowID, to: Int) }
+
     private(set) var from: Int?
+    /// The window pressed. The marker can be redrawn mid-gesture with a member gone, and an index
+    /// would then name a different window.
+    private var pressedID: CGWindowID?
     private(set) var target: Int?
     private(set) var isDragging = false
     private var origin: NSPoint = .zero
 
-    mutating func begin(at index: Int, point: NSPoint) {
+    mutating func begin(at index: Int, id: CGWindowID, point: NSPoint) {
         self = DragTracker()
         from = index
+        pressedID = id
         target = index
         origin = point
     }
@@ -380,8 +407,13 @@ private struct DragTracker {
         if isDragging { target = index }
     }
 
-    mutating func reset() {
-        self = DragTracker()
+    /// End the gesture. `cell` is the pressed cell: a release still inside it is a click, however
+    /// much the pointer wandered; one outside, back on the same position, calls it off.
+    mutating func finish(at point: NSPoint, cell: (Int) -> NSRect, in entries: [MarkerEntry]) -> Outcome? {
+        defer { self = DragTracker() }
+        guard let from, let pressedID, entries.contains(where: { $0.id == pressedID }) else { return nil }
+        if let target, isDragging, target != from { return .reorder(pressedID, to: target) }
+        return !isDragging || cell(from).contains(point) ? .select(pressedID) : nil
     }
 
     /// The drop indicator's side: before the target when dragging leftwards, after it otherwise.
@@ -398,8 +430,8 @@ private struct DragTracker {
 // MARK: - Tabs
 
 private final class TabsView: NSView {
-    var onSelect: ((Int) -> Void)?
-    var onReorder: ((Int, Int) -> Void)?
+    var onSelect: ((CGWindowID) -> Void)?
+    var onReorder: ((CGWindowID, _ to: Int) -> Void)?
 
     private var entries: [MarkerEntry] = []
     private var frontIndex = 0
@@ -424,7 +456,7 @@ private final class TabsView: NSView {
         self.frontIndex = frontIndex
         self.tabWidth = tabWidth
         let offset = CGFloat(frontIndex) * tabWidth
-        if animated, abs(offset - selectionOffset) > 0.5 {
+        if animated, abs(offset - selectionOffset) > 0.5, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
             NSAnimationContext.runAnimationGroup { context in
                 context.duration = 0.2
                 context.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.8, 0.2, 1)
@@ -542,7 +574,9 @@ private final class TabsView: NSView {
 
     override func mouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
-        drag.begin(at: index(at: point), point: point)
+        let index = index(at: point)
+        guard entries.indices.contains(index) else { return }
+        drag.begin(at: index, id: entries[index].id, point: point)
     }
 
     override func mouseDragged(with event: NSEvent) {
@@ -552,14 +586,11 @@ private final class TabsView: NSView {
     }
 
     override func mouseUp(with event: NSEvent) {
-        let tracked = drag
-        drag.reset()
         needsDisplay = true
-        guard let from = tracked.from else { return }
-        if tracked.isDragging {
-            if let to = tracked.target, to != from { onReorder?(from, to) }
-        } else {
-            onSelect?(from)
+        switch drag.finish(at: convert(event.locationInWindow, from: nil), cell: tabRect, in: entries) {
+        case .select(let id): onSelect?(id)
+        case .reorder(let id, let to): onReorder?(id, to)
+        case nil: break
         }
     }
 }
@@ -567,7 +598,7 @@ private final class TabsView: NSView {
 // MARK: - Slim
 
 private final class DashesView: NSView {
-    var onSelect: ((Int) -> Void)?
+    var onSelect: ((CGWindowID) -> Void)?
 
     private var entries: [MarkerEntry] = []
     private var frontIndex = 0
@@ -615,21 +646,22 @@ private final class DashesView: NSView {
 
     override func mouseUp(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
-        guard bounds.contains(point) else { return }
-        onSelect?(StackMarkerLayout.cellIndex(
+        let index = StackMarkerLayout.cellIndex(
             at: point.x,
             cellWidth: StackMarkerLayout.dashWidth(count: entries.count),
             spacing: StackMarkerLayout.dashSpacing,
             count: entries.count
-        ))
+        )
+        guard bounds.contains(point), entries.indices.contains(index) else { return }
+        onSelect?(entries[index].id)
     }
 }
 
 // MARK: - Switcher
 
 private final class SwitcherPanel: OverlayPanel {
-    var onSelect: ((Int) -> Void)?
-    var onReorder: ((Int, Int) -> Void)?
+    var onSelect: ((CGWindowID) -> Void)?
+    var onReorder: ((CGWindowID, _ to: Int) -> Void)?
     private(set) var isShowing = false
 
     private let content = SwitcherView()
@@ -655,8 +687,8 @@ private final class SwitcherPanel: OverlayPanel {
         content.autoresizingMask = [.width, .height]
         container.addSubview(content)
 
-        content.onSelect = { [weak self] index in self?.onSelect?(index) }
-        content.onReorder = { [weak self] from, to in self?.onReorder?(from, to) }
+        content.onSelect = { [weak self] id in self?.onSelect?(id) }
+        content.onReorder = { [weak self] id, to in self?.onReorder?(id, to) }
         content.onHoverChange = { [weak self] hovered in
             guard let self else { return }
             self.isHovered = hovered
@@ -701,6 +733,9 @@ private final class SwitcherPanel: OverlayPanel {
             animator().alphaValue = 0
         }, completionHandler: { [weak self] in
             guard let self, !self.isShowing else { return }
+            // Ordered out under the pointer it never hears the mouse leave, and would then stay up
+            // for good the next time.
+            self.isHovered = false
             self.orderOut(nil)
         })
     }
@@ -720,8 +755,8 @@ private final class SwitcherPanel: OverlayPanel {
 }
 
 private final class SwitcherView: NSView {
-    var onSelect: ((Int) -> Void)?
-    var onReorder: ((Int, Int) -> Void)?
+    var onSelect: ((CGWindowID) -> Void)?
+    var onReorder: ((CGWindowID, _ to: Int) -> Void)?
     var onHoverChange: ((Bool) -> Void)?
 
     private var entries: [MarkerEntry] = []
@@ -840,8 +875,9 @@ private final class SwitcherView: NSView {
     override func mouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
         let rowRect = NSRect(origin: rowOrigin, size: NSSize(width: rowWidth, height: Self.cell))
-        guard rowRect.contains(point) else { return }
-        drag.begin(at: index(at: point), point: point)
+        let index = index(at: point)
+        guard rowRect.contains(point), entries.indices.contains(index) else { return }
+        drag.begin(at: index, id: entries[index].id, point: point)
     }
 
     override func mouseDragged(with event: NSEvent) {
@@ -851,14 +887,11 @@ private final class SwitcherView: NSView {
     }
 
     override func mouseUp(with event: NSEvent) {
-        let tracked = drag
-        drag.reset()
         needsDisplay = true
-        guard let from = tracked.from else { return }
-        if tracked.isDragging {
-            if let to = tracked.target, to != from { onReorder?(from, to) }
-        } else {
-            onSelect?(from)
+        switch drag.finish(at: convert(event.locationInWindow, from: nil), cell: cellRect, in: entries) {
+        case .select(let id): onSelect?(id)
+        case .reorder(let id, let to): onReorder?(id, to)
+        case nil: break
         }
     }
 }

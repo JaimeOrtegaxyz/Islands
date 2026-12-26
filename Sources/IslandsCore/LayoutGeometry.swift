@@ -132,6 +132,54 @@ public enum LayoutGeometry {
         return min(minMove, maxMove) >= -tolerance && max(minMove, maxMove) > tolerance
     }
 
+    /// Where an arrow press takes a window that isn't on an edge slot, on the arrow's axis:
+    /// snap onto `index`, or (`steps`) act as if the window were already there and step on
+    /// from it. Either way the window goes the way the arrow points.
+    ///
+    /// The nearest edge slot wins if snapping there follows the arrow. If it doesn't, stepping
+    /// on from it is right for a window nudged just past a slot — but an ordinary centered
+    /// window can be nearest a slot on the far side, where one step still lands it against the
+    /// arrow (Left putting it on the right). Then it takes the nearest slot that does follow.
+    /// `actualMin`/`actualMax` are the window's span as fractions of the screen;
+    /// `tolerance` is `snapTolerance` in the same unit.
+    public static func arrowEntry(
+        actualMin: CGFloat,
+        actualMax: CGFloat,
+        in layout: AxisLayout,
+        forward: Bool,
+        hasDisplayBeyond: Bool,
+        tolerance: CGFloat
+    ) -> (index: Int, steps: Bool) {
+        func follows(_ entry: PositionEntry) -> Bool {
+            snapFollowsDirection(
+                actualMin: actualMin, actualMax: actualMax,
+                targetMin: entry.offset, targetMax: entry.offset + entry.size,
+                forward: forward, tolerance: tolerance
+            )
+        }
+        let slots = layout.edgePositions
+        let size = actualMax - actualMin
+        let nearest = nearestSlot(offset: actualMin, size: size, in: layout, includeCentered: false).index
+        if follows(slots[nearest - 1]) { return (nearest, false) }
+
+        // Stepping off the end wraps, or overflows onto the next monitor: meant to jump back.
+        let next = nearest + (forward ? 1 : -1)
+        guard slots.indices.contains(next - 1) else { return (nearest, true) }
+        let midpoint = (actualMin + actualMax) / 2
+        let nextMidpoint = slots[next - 1].offset + slots[next - 1].size / 2
+        if (nextMidpoint - midpoint) * (forward ? 1 : -1) > 0 { return (nearest, true) }
+
+        let following = slots.indices.filter { follows(slots[$0]) }.min {
+            abs(slots[$0].offset - actualMin) + abs(slots[$0].size - size)
+                < abs(slots[$1].offset - actualMin) + abs(slots[$1].size - size)
+        }
+        if let following { return (following + 1, false) }
+        // Hanging off the edge the arrow points to, so every slot here is the other way: go past
+        // the end, onto the display it is hanging over — if there is one.
+        let hangsOver = hasDisplayBeyond && (forward ? actualMax > 1 + tolerance : actualMin < -tolerance)
+        return (hangsOver ? (forward ? layout.maxEdgeIndex : 1) : nearest, true)
+    }
+
     /// Tolerance for deciding a frame sits "on" a slot: generous enough for app-side
     /// rounding (pixel alignment, toolbar chrome) without swallowing a real user move.
     public static let snapTolerance: CGFloat = 6

@@ -21,6 +21,8 @@ final class WindowObserver {
         let windowID: CGWindowID?   // nil: the app-level focus registration
         let pid: pid_t
         let element: AXUIElement
+        /// Notifications a busy app didn't accept yet; retried on the next `watch`.
+        var missing: [String] = []
     }
 
     private static let windowNotifications = [
@@ -38,6 +40,9 @@ final class WindowObserver {
     private var windowKeys: [CGWindowID: Int] = [:]
     private var appKeys: [pid_t: Int] = [:]
     private var nextKey = 1
+    /// Apps that timed out on a registration, and when to try again: `watch` runs every second,
+    /// and each attempt on a hung app blocks for the full timeout.
+    private var retryAfter: [pid_t: Date] = [:]
 
     init() {
         Self.current = self
@@ -46,7 +51,12 @@ final class WindowObserver {
     /// Watch exactly `targets` (window → its element and owning app), registering new windows and
     /// dropping ones no longer listed. Cheap when nothing changed, so callers can sync freely.
     func watch(_ targets: [CGWindowID: (element: AXUIElement, pid: pid_t)]) {
-        for (windowID, key) in windowKeys where targets[windowID] == nil {
+        for (windowID, key) in windowKeys {
+            // A window whose element was replaced has to be registered again on the new one.
+            if let target = targets[windowID], let known = registrations[key], CFEqual(known.element, target.element) {
+                completeRegistration(key)
+                continue
+            }
             unregister(key)
             windowKeys[windowID] = nil
         }
@@ -57,9 +67,13 @@ final class WindowObserver {
         }
 
         let pids = Set(targets.values.map(\.pid))
-        for (pid, key) in appKeys where !pids.contains(pid) {
-            unregister(key)
-            appKeys[pid] = nil
+        for (pid, key) in appKeys {
+            if pids.contains(pid) {
+                completeRegistration(key)
+            } else {
+                unregister(key)
+                appKeys[pid] = nil
+            }
         }
         for pid in pids where appKeys[pid] == nil {
             let app = AXUIElementCreateApplication(pid)
@@ -77,25 +91,57 @@ final class WindowObserver {
     }
 
     private func register(_ registration: Registration, notifications: [String]) -> Int? {
-        guard let observer = observer(for: registration.pid) else { return nil }
+        guard canRegister(registration.pid), let observer = observer(for: registration.pid) else { return nil }
         let key = nextKey
         nextKey += 1
-        let refcon = UnsafeMutableRawPointer(bitPattern: key)
-        var added = false
-        for name in notifications {
-            added = AXObserverAddNotification(observer, registration.element, name as CFString, refcon) == .success || added
-        }
-        guard added else { return nil }
+        var registration = registration
+        // Kept even if nothing went through: the request may still be in the app's queue, and
+        // would come back carrying this key.
+        registration.missing = add(notifications, for: registration, key: key, to: observer)
         registrations[key] = registration
         return key
+    }
+
+    private func completeRegistration(_ key: Int) {
+        guard let registration = registrations[key], !registration.missing.isEmpty,
+              canRegister(registration.pid), let observer = observers[registration.pid] else { return }
+        registrations[key]?.missing = add(registration.missing, for: registration, key: key, to: observer)
+    }
+
+    private func canRegister(_ pid: pid_t) -> Bool {
+        retryAfter[pid].map { $0 <= Date() } ?? true
+    }
+
+    /// Returns the notifications worth retrying: the ones the app was too busy to accept. One it
+    /// refuses outright will never succeed.
+    private func add(_ names: [String], for registration: Registration, key: Int, to observer: AXObserver) -> [String] {
+        let refcon = UnsafeMutableRawPointer(bitPattern: key)
+        retryAfter[registration.pid] = nil
+        for (index, name) in names.enumerated() {
+            var result = AXObserverAddNotification(observer, registration.element, name as CFString, refcon)
+            if result == .notificationAlreadyRegistered {
+                // Left over from a registration that couldn't be removed at the time; it carries the old key.
+                AXObserverRemoveNotification(observer, registration.element, name as CFString)
+                result = AXObserverAddNotification(observer, registration.element, name as CFString, refcon)
+            }
+            if result == .cannotComplete {
+                retryAfter[registration.pid] = Date().addingTimeInterval(2)
+                return Array(names[index...])
+            }
+        }
+        return []
     }
 
     private func unregister(_ key: Int) {
         guard let registration = registrations.removeValue(forKey: key),
               let observer = observers[registration.pid] else { return }
         let names = registration.windowID == nil ? [kAXFocusedWindowChangedNotification] : Self.windowNotifications
-        for name in names {
-            AXObserverRemoveNotification(observer, registration.element, name as CFString)
+        // A notification that stays registered finds no entry for its key and is ignored, so a hung
+        // app isn't worth waiting for.
+        guard canRegister(registration.pid) else { return }
+        for name in names where AXObserverRemoveNotification(observer, registration.element, name as CFString) == .cannotComplete {
+            retryAfter[registration.pid] = Date().addingTimeInterval(2)
+            return
         }
     }
 

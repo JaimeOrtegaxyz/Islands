@@ -149,7 +149,7 @@ final class HotkeyManager {
         if status == noErr {
             hotkeyRefs.append(hotkeyRef)
         } else {
-            print("Failed to register hotkey \(id): \(status)")
+            Log.hotkeys.error("shortcut \(id) not registered: \(status)")
         }
     }
 }
