@@ -1319,6 +1319,7 @@ final class WindowManager {
     /// what guarantees `resolveState` always runs against a membership just checked.
     private func beginAction(arrow: ArrowDirection? = nil) -> ActionContext? {
         guard let target = actionTarget() else { return nil }
+        markers.dismissSwitcher()
         // The focused window's app was asked for it just now; a pending one's wasn't.
         let snapshot = engine.snapshot(target.window, patient: target.isPending)
         // Only a window that is certainly there can stand in for the focused one.
