@@ -6,14 +6,13 @@ final class AccessibilityManager {
 
     private init() {}
 
-    func isTrusted(prompt: Bool = false) -> Bool {
-        let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue(): prompt] as CFDictionary
-        return AXIsProcessTrustedWithOptions(options)
+    /// Asking is also what puts Islands in the Accessibility list, switched off. The version of
+    /// this call that prompts adds nothing but macOS's own dialog, on top of the onboarding window.
+    func isTrusted() -> Bool {
+        AXIsProcessTrusted()
     }
 
     func openSystemSettings() {
-        _ = isTrusted(prompt: true)
-
         guard let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") else {
             return
         }

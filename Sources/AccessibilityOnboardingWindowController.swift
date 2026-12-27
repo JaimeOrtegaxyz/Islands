@@ -1,7 +1,11 @@
 import AppKit
 
+/// The one window that gets Islands its Accessibility access, in three steps: why it is needed,
+/// what to switch on (next to System Settings while the user does it), and done.
 final class AccessibilityOnboardingWindowController: NSWindowController {
     private let accessibilityManager: AccessibilityManager
+    private var step: NSView?
+    private var dockTimer: Timer?
 
     init(accessibilityManager: AccessibilityManager) {
         self.accessibilityManager = accessibilityManager
@@ -31,11 +35,145 @@ final class AccessibilityOnboardingWindowController: NSWindowController {
 
     func showWindowAndActivate() {
         guard let window else { return }
+        showWelcome()
         NSApp.activate(ignoringOtherApps: true)
         window.center()
         showWindow(nil)
         window.makeKeyAndOrderFront(nil)
     }
+
+    override func close() {
+        dockTimer?.invalidate()
+        super.close()
+    }
+
+    // MARK: - Steps
+
+    private func showWelcome() {
+        window?.level = .normal
+        let open = OutlineButton(title: "Open System Settings")
+        open.onClick = { [weak self] in self?.showInstructions() }
+        show(title: "Islands", body: "needs Accessibility access\nto move and arrange your windows.", [open, notNow()])
+    }
+
+    private func showInstructions() {
+        let icon = DraggableAppIcon()
+        let hint = WhiteLabel()
+        hint.stringValue = "Not in the list? Drag this icon into it."
+        hint.font = .quicksand(12, weight: .regular)
+        hint.alignment = .center
+        hint.alphaValue = 0.65
+        show(title: "Switch on Islands", body: "in the list that just opened.", [icon, hint, notNow()])
+
+        // Stays in view while the user is in System Settings.
+        window?.level = .floating
+        accessibilityManager.openSystemSettings()
+        moveBesideSystemSettings()
+    }
+
+    /// Access was just granted. `onFinish` relaunches.
+    func showGranted(shortcut: String, onFinish: @escaping () -> Void) {
+        dockTimer?.invalidate()
+        guard let window else { return }
+        window.level = .normal
+        let start = OutlineButton(title: "Start using Islands")
+        start.onClick = onFinish
+        show(title: "You’re all set", body: "Hold \(shortcut) and press an arrow\nto move the window you’re in.", [start])
+        if !window.isVisible { window.center() }
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+    }
+
+    private func notNow() -> NSView {
+        let button = TextLinkButton(title: "Not now")
+        button.onClick = { [weak self] in self?.close() }
+        return button
+    }
+
+    private func show(title: String, body: String, _ controls: [NSView]) {
+        guard let contentView = window?.contentView else { return }
+        let titleLabel = WhiteLabel()
+        titleLabel.stringValue = title
+        titleLabel.font = .quicksand(30, weight: .semibold)
+        titleLabel.alignment = .center
+
+        let bodyLabel = WhiteLabel()
+        bodyLabel.stringValue = body
+        bodyLabel.font = .quicksand(13, weight: .regular)
+        bodyLabel.alignment = .center
+        bodyLabel.alphaValue = 0.85
+        bodyLabel.maximumNumberOfLines = 0
+
+        let stack = NSStackView(views: [titleLabel, bodyLabel] + controls)
+        stack.orientation = .vertical
+        stack.alignment = .centerX
+        stack.spacing = 10
+        stack.setCustomSpacing(28, after: bodyLabel)
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        contentView.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.centerXAnchor.constraint(equalTo: contentView.centerXAnchor),
+            stack.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
+            stack.leadingAnchor.constraint(greaterThanOrEqualTo: contentView.leadingAnchor, constant: 36),
+            stack.trailingAnchor.constraint(lessThanOrEqualTo: contentView.trailingAnchor, constant: -36),
+        ])
+
+        let previous = step
+        step = stack
+        guard let previous, window?.isVisible == true else {
+            previous?.removeFromSuperview()
+            return
+        }
+        stack.alphaValue = 0
+        NSAnimationContext.runAnimationGroup({ context in
+            context.duration = 0.2
+            previous.animator().alphaValue = 0
+            stack.animator().alphaValue = 1
+        }, completionHandler: { previous.removeFromSuperview() })
+    }
+
+    // MARK: - Beside System Settings
+
+    /// System Settings takes a moment to open. Once its window is there and holds still, sit next to it.
+    private func moveBesideSystemSettings() {
+        dockTimer?.invalidate()
+        let deadline = Date().addingTimeInterval(10)
+        var last: CGRect?
+        dockTimer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] timer in
+            guard let self, Date() < deadline else { return timer.invalidate() }
+            let frame = Self.systemSettingsFrame()
+            defer { last = frame }
+            guard let frame, frame == last else { return }
+            timer.invalidate()
+            self.place(beside: frame)
+        }
+    }
+
+    private func place(beside settings: CGRect) {
+        guard let window,
+              let screen = NSScreen.screens.max(by: { $0.frame.intersection(settings).area < $1.frame.intersection(settings).area }) else { return }
+        let visible = screen.visibleFrame, size = window.frame.size, gap: CGFloat = 16
+        var origin = NSPoint(x: settings.maxX + gap, y: settings.midY - size.height / 2)
+        if origin.x + size.width > visible.maxX { origin.x = settings.minX - gap - size.width }
+        // No room on either side: the corner covers the least of the list.
+        if origin.x < visible.minX { origin = NSPoint(x: visible.maxX - size.width - gap, y: visible.minY + gap) }
+        origin.y = min(max(origin.y, visible.minY + gap), visible.maxY - size.height - gap)
+        window.setFrame(NSRect(origin: origin, size: size), display: true, animate: !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+    }
+
+    /// In AppKit coordinates. The window list gives bounds without any permission.
+    private static func systemSettingsFrame() -> CGRect? {
+        guard let pid = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.systempreferences").first?.processIdentifier,
+              let primary = NSScreen.screens.first else { return nil }
+        let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[CFString: Any]] ?? []
+        let frames = list
+            .filter { $0[kCGWindowOwnerPID] as? pid_t == pid && $0[kCGWindowLayer] as? Int == 0 }
+            .compactMap { ($0[kCGWindowBounds] as? NSDictionary).flatMap { CGRect(dictionaryRepresentation: $0) } }
+        guard let frame = frames.max(by: { $0.area < $1.area }), frame.width > 300 else { return nil }
+        return CGRect(x: frame.minX, y: primary.frame.maxY - frame.maxY, width: frame.width, height: frame.height)
+    }
+
+    // MARK: - Interface
 
     private func buildInterface() {
         guard let contentView = window?.contentView else { return }
@@ -68,34 +206,6 @@ final class AccessibilityOnboardingWindowController: NSWindowController {
         }
         contentView.addSubview(logo)
 
-        let title = WhiteLabel()
-        title.stringValue = "Islands"
-        title.font = .quicksand(30, weight: .semibold)
-        title.alignment = .center
-
-        let body = WhiteLabel()
-        body.stringValue = "needs Accessibility access\nto move and arrange your windows."
-        body.font = .quicksand(13, weight: .regular)
-        body.alignment = .center
-        body.alphaValue = 0.85
-        body.maximumNumberOfLines = 0
-
-        let openButton = OutlineButton(title: "Open System Settings")
-        openButton.onClick = { [weak self] in self?.accessibilityManager.openSystemSettings() }
-
-        let notNowButton = TextLinkButton(title: "Not now")
-        notNowButton.onClick = { [weak self] in self?.window?.close() }
-
-        let stack = NSStackView(views: [title, body, openButton, notNowButton])
-        stack.orientation = .vertical
-        stack.alignment = .centerX
-        stack.spacing = 14
-        stack.setCustomSpacing(10, after: title)
-        stack.setCustomSpacing(28, after: body)
-        stack.setCustomSpacing(10, after: openButton)
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        contentView.addSubview(stack)
-
         NSLayoutConstraint.activate([
             background.topAnchor.constraint(equalTo: contentView.topAnchor),
             background.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
@@ -104,11 +214,6 @@ final class AccessibilityOnboardingWindowController: NSWindowController {
 
             logo.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -18),
             logo.centerXAnchor.constraint(equalTo: contentView.centerXAnchor),
-
-            stack.centerXAnchor.constraint(equalTo: contentView.centerXAnchor),
-            stack.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
-            stack.leadingAnchor.constraint(greaterThanOrEqualTo: contentView.leadingAnchor, constant: 36),
-            stack.trailingAnchor.constraint(lessThanOrEqualTo: contentView.trailingAnchor, constant: -36),
         ])
     }
 }
@@ -146,6 +251,39 @@ private final class AspectFillImageView: NSView {
         }
 
         image.draw(in: drawRect, from: .zero, operation: .sourceOver, fraction: 1.0)
+    }
+}
+
+private extension CGRect {
+    var area: CGFloat { isNull ? 0 : width * height }
+}
+
+/// The app itself, to drop into the Accessibility list.
+private final class DraggableAppIcon: NSView, NSDraggingSource {
+    private let icon = NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath)
+
+    override var intrinsicContentSize: NSSize { NSSize(width: 64, height: 64) }
+    override var mouseDownCanMoveWindow: Bool { false }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func draw(_ dirtyRect: NSRect) {
+        icon.draw(in: bounds)
+    }
+
+    override func mouseDown(with event: NSEvent) {}
+
+    override func mouseDragged(with event: NSEvent) {
+        let item = NSDraggingItem(pasteboardWriter: Bundle.main.bundleURL as NSURL)
+        item.setDraggingFrame(bounds, contents: icon)
+        beginDraggingSession(with: [item], event: event, source: self)
+    }
+
+    override func resetCursorRects() {
+        addCursorRect(bounds, cursor: .openHand)
+    }
+
+    func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
+        context == .outsideApplication ? [.copy, .link, .generic] : []
     }
 }
 

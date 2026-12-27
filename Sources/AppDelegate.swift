@@ -48,7 +48,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         lastAccessibilityTrustedState = accessibilityManager.isTrusted()
         playSplashIfNeeded { [weak self] in
-            self?.evaluateAccessibility(showPromptIfNeeded: true)
+            self?.evaluateAccessibility(showOnboardingIfNeeded: true)
         }
         print("Islands is running.")
     }
@@ -68,15 +68,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
-        evaluateAccessibility(showPromptIfNeeded: false)
+        evaluateAccessibility(showOnboardingIfNeeded: false)
     }
 
     private func showSettings() {
         settingsWindowController.showWindowAndActivate()
     }
 
-    private func evaluateAccessibility(showPromptIfNeeded: Bool) {
-        let trusted = accessibilityManager.isTrusted(prompt: showPromptIfNeeded)
+    private func evaluateAccessibility(showOnboardingIfNeeded: Bool) {
+        let trusted = accessibilityManager.isTrusted()
         let wasTrusted = lastAccessibilityTrustedState
         lastAccessibilityTrustedState = trusted
 
@@ -91,13 +91,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
 
             hotkeyManager.setEnabled(true)
-            accessibilityOnboardingWindowController.close()
         } else {
             hotkeyManager.setEnabled(false)
             if wasTrusted { windowManager.suspend() }
             startAccessibilityPolling()
 
-            if showPromptIfNeeded {
+            if showOnboardingIfNeeded {
                 accessibilityOnboardingWindowController.showWindowAndActivate()
             }
         }
@@ -118,7 +117,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard self.missedTrustChecks > 1 else { return }
             self.missedTrustChecks = 0
             self.stopAccessibilityPolling()
-            self.evaluateAccessibility(showPromptIfNeeded: true)
+            self.evaluateAccessibility(showOnboardingIfNeeded: true)
         }
         timer.tolerance = 1
         accessibilityPollTimer = timer
@@ -128,7 +127,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         stopAccessibilityPolling()
 
         accessibilityPollTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
-            self?.evaluateAccessibility(showPromptIfNeeded: false)
+            self?.evaluateAccessibility(showOnboardingIfNeeded: false)
         }
     }
 
@@ -138,22 +137,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func handleFreshAccessibilityGrant() {
-        hotkeyManager.setEnabled(false)
-        accessibilityOnboardingWindowController.close()
-
-        NSApp.activate(ignoringOtherApps: true)
-
-        let alert = NSAlert()
-        alert.messageText = "Accessibility access is enabled"
-        alert.informativeText = "Islands can relaunch now to finish setup cleanly. This avoids the case where permission looks enabled but hotkeys still need a fresh process to work."
-        alert.alertStyle = .informational
-        alert.addButton(withTitle: "Relaunch Islands")
-        alert.addButton(withTitle: "Later")
-
-        if alert.runModal() == .alertFirstButtonReturn {
-            relaunchApplication()
-        } else {
-            hotkeyManager.setEnabled(true)
+        hotkeyManager.setEnabled(true)
+        // Shortcuts often don't bind until the process restarts after a first grant, so the
+        // window's last step relaunches.
+        accessibilityOnboardingWindowController.showGranted(shortcut: settingsStore.snapshot.baseModifiers.symbolString) { [weak self] in
+            self?.relaunchApplication()
         }
     }
 
