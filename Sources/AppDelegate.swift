@@ -15,6 +15,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var splashWindowController: SplashWindowController?
     private var accessibilityPollTimer: Timer?
     private var lastAccessibilityTrustedState = false
+    private var missedTrustChecks = 0
     private var updaterController: SPUStandardUpdaterController!
 
     private static let hasSeenSplashKey = "hasSeenSplash"
@@ -82,7 +83,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         settingsWindowController.refreshSystemState()
 
         if trusted {
-            stopAccessibilityPolling()
+            watchForRevokedAccess()
 
             if !wasTrusted {
                 handleFreshAccessibilityGrant()
@@ -93,6 +94,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             accessibilityOnboardingWindowController.close()
         } else {
             hotkeyManager.setEnabled(false)
+            if wasTrusted { windowManager.suspend() }
             startAccessibilityPolling()
 
             if showPromptIfNeeded {
@@ -101,8 +103,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    /// Access can be switched off, or lapse, while Islands runs. Its shortcuts would then stay
+    /// taken system-wide and do nothing, so notice, let go of them, and say so.
+    private func watchForRevokedAccess() {
+        stopAccessibilityPolling()
+        let timer = Timer.scheduledTimer(withTimeInterval: 5.0, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            // Twice in a row, and not while locked, when Accessibility answers for nothing.
+            guard !self.accessibilityManager.isTrusted(), !self.windowEngine.isSessionLocked() else {
+                self.missedTrustChecks = 0
+                return
+            }
+            self.missedTrustChecks += 1
+            guard self.missedTrustChecks > 1 else { return }
+            self.missedTrustChecks = 0
+            self.stopAccessibilityPolling()
+            self.evaluateAccessibility(showPromptIfNeeded: true)
+        }
+        timer.tolerance = 1
+        accessibilityPollTimer = timer
+    }
+
     private func startAccessibilityPolling() {
-        guard accessibilityPollTimer == nil else { return }
+        stopAccessibilityPolling()
 
         accessibilityPollTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
             self?.evaluateAccessibility(showPromptIfNeeded: false)

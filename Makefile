@@ -38,6 +38,8 @@ build:
 	cp Resources/video-islands.mp4 Islands.app/Contents/Resources/
 	mkdir -p Islands.app/Contents/Resources/Fonts
 	cp Resources/Fonts/*.ttf Islands.app/Contents/Resources/Fonts/
+	mkdir -p Islands.app/Contents/Resources/Licenses
+	cp Resources/Licenses/*.txt Islands.app/Contents/Resources/Licenses/
 	ditto $(SPARKLE_FW) Islands.app/Contents/Frameworks/Sparkle.framework
 	# Sign last: install_name_tool above invalidates the linker signature,
 	# leaving the bundle unsigned and un-grantable in Accessibility. Use the
@@ -83,10 +85,17 @@ test:
 # and preserve symlinks + xattrs faithfully regardless of how they're mounted.
 #
 # Usage: make release VERSION=0.1.1
-release: release-preflight build
+.NOTPARALLEL:
+release: release-preflight test build
 	@mkdir -p dist
 	@if [ ! -x "$(SIGN_UPDATE)" ]; then \
 		echo "ERROR: Sparkle sign_update not found at $(SIGN_UPDATE)."; \
+		exit 1; \
+	fi
+	@# Installed copies only accept updates signed by the key in their Info.plist.
+	@if [ "$$($(SPARKLE_BIN)/generate_keys -p)" != "$$(plutil -extract SUPublicEDKey raw -o - $(INFO_PLIST))" ]; then \
+		echo "ERROR: this Mac's Sparkle key is not the one in $(INFO_PLIST)."; \
+		echo "       Existing installs would reject the update."; \
 		exit 1; \
 	fi
 	@echo "==> Codesigning Sparkle.framework (--deep preserves Sparkle's"
@@ -98,7 +107,7 @@ release: release-preflight build
 		--entitlements $(ENTITLEMENTS) \
 		--sign "$(SIGN_ID)" \
 		Islands.app
-	codesign --verify --strict --verbose=2 Islands.app
+	codesign --verify --deep --strict --verbose=2 Islands.app
 	@echo "==> Building DMG with drag-to-install layout"
 	@command -v create-dmg >/dev/null 2>&1 || { \
 		echo "ERROR: create-dmg is required. Install with: brew install create-dmg"; \
@@ -160,11 +169,26 @@ release: release-preflight build
 	@echo ""
 	@echo "Release ready: dist/Islands-$(VERSION).dmg"
 	@echo "Sparkle sig:   dist/Islands-$(VERSION).sig.txt"
-	@echo "Next: gh release create v$(VERSION) dist/Islands-$(VERSION).dmg --title v$(VERSION) --prerelease"
+	@echo "Built from:    $$(git rev-parse HEAD)"
+	@echo "Next: gh release create v$(VERSION) dist/Islands-$(VERSION).dmg --title v$(VERSION) --target $$(git rev-parse HEAD) --latest"
 
 release-preflight:
 	@if [ "$(VERSION)" = "dev" ]; then \
 		echo "ERROR: pass VERSION=x.y.z (e.g. make release VERSION=0.1.1)"; \
+		exit 1; \
+	fi
+	@# The version alone can't tell a finished release from the commit that bumped it.
+	@if [ -n "$$(git status --porcelain)" ]; then \
+		echo "ERROR: uncommitted changes. Release a commit, so the build can be traced to it."; \
+		exit 1; \
+	fi
+	@git fetch -q origin master
+	@if [ "$$(git rev-parse HEAD)" != "$$(git rev-parse origin/master)" ]; then \
+		echo "ERROR: HEAD is not origin/master. Merge first, then release from master."; \
+		exit 1; \
+	fi
+	@if ! security find-identity -v -p codesigning | grep -qF "$(SIGN_ID)"; then \
+		echo "ERROR: no '$(SIGN_ID)' identity on this Mac."; \
 		exit 1; \
 	fi
 	@command -v create-dmg >/dev/null 2>&1 || { \

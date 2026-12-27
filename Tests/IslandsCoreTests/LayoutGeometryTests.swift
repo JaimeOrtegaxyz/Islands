@@ -2,7 +2,7 @@ import CoreGraphics
 import Testing
 @testable import IslandsCore
 
-/// Tests for `LayoutGeometry` — the pure frame math and accordion peek fan-out.
+/// Tests for `LayoutGeometry` — the pure frame math and the stack band inset.
 @Suite struct LayoutGeometryTests {
 
     // A non-origin screen so any dropped `screenFrame.origin` term shows up.
@@ -10,8 +10,8 @@ import Testing
     let h = AxisLayout.make(for: .quarters)
     let v = AxisLayout.make(for: .quarters)
 
-    private func frame(_ state: WindowState, peek: CGFloat = 0) -> CGRect {
-        LayoutGeometry.frame(for: state, horizontal: h, vertical: v, screenFrame: screen, peekInset: peek)
+    private func frame(_ state: WindowState, inset: CGFloat = 0) -> CGRect {
+        LayoutGeometry.frame(for: state, horizontal: h, vertical: v, screenFrame: screen, topInset: inset)
     }
 
     // MARK: Frame geometry
@@ -64,60 +64,36 @@ import Testing
         expectRect(frame(state), x: 100, y: 400, width: 1000, height: 400)
     }
 
-    // MARK: Peek inset
+    // MARK: Stack inset
 
-    @Test func peekInsetShiftsDownAndTrimsHeight() {
+    @Test func topInsetShiftsDownAndTrimsHeight() {
         let state = WindowState(hIdx: h.fullEdgeIndex, vIdx: v.fullEdgeIndex)
-        expectRect(frame(state, peek: 8), x: 100, y: 208, width: 1000, height: 792)
+        expectRect(frame(state, inset: 20), x: 100, y: 220, width: 1000, height: 780)
     }
 
-    /// Peek touches only the vertical axis: x and width are invariant; y rises by the
+    /// The inset touches only the vertical axis: x and width are invariant; y rises by the
     /// inset and height drops by it, for any state.
     @Test(arguments: [
         WindowState(hIdx: 2, vIdx: 2),
         WindowState(hIdx: 6, vIdx: 6),
         WindowState(hIdx: 1, vIdx: 7),
     ])
-    func peekAffectsOnlyVerticalAxis(_ state: WindowState) {
-        let peek: CGFloat = 10
+    func topInsetAffectsOnlyVerticalAxis(_ state: WindowState) {
+        let inset: CGFloat = 10
         let base = frame(state)
-        let peeked = frame(state, peek: peek)
-        #expect(isClose(peeked.origin.x, base.origin.x), "x invariant")
-        #expect(isClose(peeked.size.width, base.size.width), "width invariant")
-        #expect(isClose(peeked.origin.y, base.origin.y + peek), "y shifted")
-        #expect(isClose(peeked.size.height, base.size.height - peek), "height trimmed")
+        let insetFrame = frame(state, inset: inset)
+        #expect(isClose(insetFrame.origin.x, base.origin.x), "x invariant")
+        #expect(isClose(insetFrame.size.width, base.size.width), "width invariant")
+        #expect(isClose(insetFrame.origin.y, base.origin.y + inset), "y shifted")
+        #expect(isClose(insetFrame.size.height, base.size.height - inset), "height trimmed")
     }
 
-    // MARK: Fan-out
-
-    @Test func peekInsetSingleMemberHasNoInset() {
-        #expect(LayoutGeometry.peekInset(stackIndex: 0, count: 1, peekPixels: 8) == 0)
-    }
-
-    @Test func peekInsetFanOut() {
-        let peek = PeekSizePreset.medium.points // 8
-        #expect(LayoutGeometry.peekInset(stackIndex: 0, count: 3, peekPixels: peek) == 16)
-        #expect(LayoutGeometry.peekInset(stackIndex: 1, count: 3, peekPixels: peek) == 8)
-        #expect(LayoutGeometry.peekInset(stackIndex: 2, count: 3, peekPixels: peek) == 0)
-    }
-
-    /// Front member (index 0) sits lowest at `(count-1) * peek`; back member gets 0;
-    /// the inset decreases by exactly `peek` per step down the stack.
-    @Test func peekInsetIsAMonotonicStaircase() {
-        let count = 5
-        let peek: CGFloat = 12
-        #expect(LayoutGeometry.peekInset(stackIndex: 0, count: count, peekPixels: peek) == CGFloat(count - 1) * peek)
-        #expect(LayoutGeometry.peekInset(stackIndex: count - 1, count: count, peekPixels: peek) == 0)
-        for index in 1..<count {
-            let prev = LayoutGeometry.peekInset(stackIndex: index - 1, count: count, peekPixels: peek)
-            let curr = LayoutGeometry.peekInset(stackIndex: index, count: count, peekPixels: peek)
-            #expect(isClose(prev - curr, peek), "step \(index)")
-        }
-    }
-
-    @Test func peekInsetZeroPeekPixels() {
-        for index in 0..<4 {
-            #expect(LayoutGeometry.peekInset(stackIndex: index, count: 4, peekPixels: 0) == 0, "index \(index)")
+    /// A lone window keeps its whole slot; every member of a real stack gives up the same band.
+    @Test func stackInsetIsTheBandOnlyForRealStacks() {
+        #expect(LayoutGeometry.stackInset(count: 0, bandHeight: 20) == 0)
+        #expect(LayoutGeometry.stackInset(count: 1, bandHeight: 20) == 0)
+        for count in 2...6 {
+            #expect(LayoutGeometry.stackInset(count: count, bandHeight: 20) == 20, "count \(count)")
         }
     }
 
@@ -149,7 +125,16 @@ import Testing
 
     /// `nearestState` is the inverse of `frame(for:)` up to slot resolution: framing
     /// any slot exactly and inferring it back must land on a state with that frame.
-    @Test func nearestStateRoundTripsEverySlotFrame() {
+    /// Runs over every profile — the sixths ladders are where near-ties between edge
+    /// and centered slots would show up.
+    @Test(arguments: SnapProfile.allCases)
+    func nearestStateRoundTripsEverySlotFrame(_ profile: SnapProfile) {
+        let h = AxisLayout.make(for: profile)
+        let v = AxisLayout.make(for: profile)
+        func frame(_ state: WindowState) -> CGRect {
+            LayoutGeometry.frame(for: state, horizontal: h, vertical: v, screenFrame: screen)
+        }
+
         var states: [WindowState] = []
         for hIdx in 1...h.maxEdgeIndex {
             for vIdx in 1...v.maxEdgeIndex {
@@ -180,7 +165,7 @@ import Testing
                 reconstructed,
                 x: original.origin.x, y: original.origin.y,
                 width: original.size.width, height: original.size.height,
-                "h\(state.hIdx) v\(state.vIdx) hC\(state.hCentered) vC\(state.vCentered)"
+                "\(profile) h\(state.hIdx) v\(state.vIdx) hC\(state.hCentered) vC\(state.vCentered)"
             )
         }
     }
@@ -227,5 +212,60 @@ import Testing
         let widened = CGRect(x: 0, y: 0, width: 100 + LayoutGeometry.snapTolerance + 0.5, height: 100)
         #expect(!LayoutGeometry.framesApproximatelyEqual(base, widened))
         #expect(LayoutGeometry.framesApproximatelyEqual(base, widened, tolerance: 10))
+    }
+
+    // MARK: Arrow direction
+
+    private func follows(_ actual: CGRect, to target: CGRect, _ arrow: String) -> Bool {
+        switch arrow {
+        case "left", "right":
+            return LayoutGeometry.snapFollowsDirection(
+                actualMin: actual.minX, actualMax: actual.maxX,
+                targetMin: target.minX, targetMax: target.maxX, forward: arrow == "right")
+        default:
+            return LayoutGeometry.snapFollowsDirection(
+                actualMin: actual.minY, actualMax: actual.maxY,
+                targetMin: target.minY, targetMax: target.maxY, forward: arrow == "down")
+        }
+    }
+
+    @Test func nudgedPastQuadrantOnlySnapsBackTowardIt() {
+        // Top-left quadrant nudged 20pt right and down: its nearest edge slot is still the
+        // quadrant, but snapping there moves the window left and up — so only Left and Up
+        // snap; Right and Down must step on from the quadrant instead.
+        let quadrant = frame(WindowState(hIdx: 2, vIdx: 2))
+        let nudged = quadrant.offsetBy(dx: 20, dy: 20)
+        let target = frame(LayoutGeometry.nearestState(
+            for: nudged, horizontal: h, vertical: v, screenFrame: screen,
+            hIncludeCentered: false, vIncludeCentered: false
+        ))
+        expectRect(target, x: quadrant.minX, y: quadrant.minY, width: quadrant.width, height: quadrant.height)
+
+        #expect(follows(nudged, to: target, "left"))
+        #expect(follows(nudged, to: target, "up"))
+        #expect(!follows(nudged, to: target, "right"))
+        #expect(!follows(nudged, to: target, "down"))
+    }
+
+    @Test func snapFollowsDirectionNeedsAVisibleMoveThatWay() {
+        let slot = CGRect(x: 100, y: 200, width: 500, height: 800)
+
+        // Already on the slot along this axis (within tolerance): the snap moves nothing
+        // there, so no direction counts as followed.
+        let onAxis = slot.offsetBy(dx: LayoutGeometry.snapTolerance, dy: 0)
+        #expect(!follows(onAxis, to: slot, "left"))
+        #expect(!follows(onAxis, to: slot, "right"))
+
+        // Resized wider from the slot's left edge: the snap pulls the right edge in, which
+        // follows Left (one edge moves left, none moves right) but not Right.
+        let wider = CGRect(x: 100, y: 200, width: 550, height: 800)
+        #expect(follows(wider, to: slot, "left"))
+        #expect(!follows(wider, to: slot, "right"))
+
+        // Narrower and inset on both sides: the snap pushes the edges apart — one against
+        // each arrow — so neither direction follows.
+        let inset = CGRect(x: 150, y: 200, width: 400, height: 800)
+        #expect(!follows(inset, to: slot, "left"))
+        #expect(!follows(inset, to: slot, "right"))
     }
 }
