@@ -120,6 +120,11 @@ final class StackMarkerController {
         switcher.present(entries: entries, frontIndex: front, over: stackArea(of: marker.slot))
     }
 
+    /// The keys are still down but doing something else now: moving a window.
+    func dismissSwitcher() {
+        if switcherZone != nil { switcher.dismiss() }
+    }
+
     // MARK: Rendering
 
     private func makePanel(zoneKey: String) -> MarkerPanel {
@@ -668,8 +673,13 @@ private final class SwitcherPanel: OverlayPanel {
     private var hideTimer: Timer?
     private var isHovered = false
 
-    private static let lingerSeconds: TimeInterval = 1.4
-    private static let fadeSeconds: TimeInterval = 0.16
+    private var readableUntil = Date.distantPast
+
+    /// Like ⌘Tab: up while the shortcut is held, gone soon after. A quick tap still gets long
+    /// enough to read. In fast, out slower.
+    private static let shortestSeconds: TimeInterval = 0.6
+    private static let fadeInSeconds: TimeInterval = 0.08
+    private static let fadeOutSeconds: TimeInterval = 0.28
 
     init() {
         // Over the stack it describes, so it must float above normal windows; it is only
@@ -692,6 +702,7 @@ private final class SwitcherPanel: OverlayPanel {
         content.onHoverChange = { [weak self] hovered in
             guard let self else { return }
             self.isHovered = hovered
+            if !hovered { self.readableUntil = max(self.readableUntil, Date().addingTimeInterval(0.3)) }
             hovered ? self.cancelHide() : self.scheduleHide()
         }
     }
@@ -709,9 +720,10 @@ private final class SwitcherPanel: OverlayPanel {
             orderFrontRegardless()
         }
         NSAnimationContext.runAnimationGroup { context in
-            context.duration = Self.fadeSeconds
+            context.duration = Self.fadeInSeconds
             animator().alphaValue = 1
         }
+        readableUntil = Date().addingTimeInterval(Self.shortestSeconds)
         scheduleHide()
     }
 
@@ -729,7 +741,8 @@ private final class SwitcherPanel: OverlayPanel {
         guard isShowing else { return }
         isShowing = false
         NSAnimationContext.runAnimationGroup({ context in
-            context.duration = Self.fadeSeconds
+            context.duration = Self.fadeOutSeconds
+            context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
             animator().alphaValue = 0
         }, completionHandler: { [weak self] in
             guard let self, !self.isShowing else { return }
@@ -743,8 +756,12 @@ private final class SwitcherPanel: OverlayPanel {
     private func scheduleHide() {
         cancelHide()
         guard !isHovered else { return }
-        hideTimer = Timer.scheduledTimer(withTimeInterval: Self.lingerSeconds, repeats: false) { [weak self] _ in
-            self?.dismiss()
+        // Asked for rather than observed: Islands isn't the active app, and this only runs while
+        // the panel is up.
+        hideTimer = Timer.scheduledTimer(withTimeInterval: 0.03, repeats: true) { [weak self] _ in
+            guard let self, Date() >= self.readableUntil,
+                  NSEvent.modifierFlags.isDisjoint(with: [.control, .option, .command, .shift]) else { return }
+            self.dismiss()
         }
     }
 
