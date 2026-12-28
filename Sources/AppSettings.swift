@@ -121,6 +121,7 @@ struct AppSettingsSnapshot {
     var centeredModeExtraModifiers: ModifierSet
     var snapProfile: SnapProfile
     var stackMarker: StackMarkerStyle
+    var firstSnap: FirstSnap
 
     var reverseCycleModifiers: ModifierSet {
         baseModifiers.union(reverseCycleExtraModifiers)
@@ -138,6 +139,7 @@ final class SettingsStore {
         static let centeredModeExtraModifiers = "centeredModeExtraModifiers"
         static let snapProfile = "snapProfile"
         static let stackMarker = "stackMarker"
+        static let firstSnap = "firstSnap"
     }
 
     private let defaults: UserDefaults
@@ -154,13 +156,15 @@ final class SettingsStore {
         let centered = ModifierSet(rawValue: defaults.integer(forKey: Keys.centeredModeExtraModifiers))
         let snap = SnapProfile(rawValue: defaults.integer(forKey: Keys.snapProfile)) ?? .both
         let marker = StackMarkerStyle(rawValue: defaults.integer(forKey: Keys.stackMarker)) ?? .tabs
+        let firstSnap = FirstSnap(rawValue: defaults.integer(forKey: Keys.firstSnap)) ?? .closest
 
         return normalizedSnapshot(
             baseModifiers: base,
             reverseCycleExtraModifiers: reverse,
             centeredModeExtraModifiers: centered,
             snapProfile: snap,
-            stackMarker: marker
+            stackMarker: marker,
+            firstSnap: firstSnap
         )
     }
 
@@ -195,6 +199,12 @@ final class SettingsStore {
         persist(updated)
     }
 
+    func setFirstSnap(_ firstSnap: FirstSnap) {
+        var updated = snapshot
+        updated.firstSnap = firstSnap
+        persist(updated)
+    }
+
     func restoreDefaults() {
         persist(Self.defaultSnapshot)
     }
@@ -206,6 +216,7 @@ final class SettingsStore {
             Keys.centeredModeExtraModifiers: Self.defaultSnapshot.centeredModeExtraModifiers.rawValue,
             Keys.snapProfile: Self.defaultSnapshot.snapProfile.rawValue,
             Keys.stackMarker: Self.defaultSnapshot.stackMarker.rawValue,
+            Keys.firstSnap: Self.defaultSnapshot.firstSnap.rawValue,
         ])
     }
 
@@ -215,7 +226,8 @@ final class SettingsStore {
             reverseCycleExtraModifiers: snapshot.reverseCycleExtraModifiers,
             centeredModeExtraModifiers: snapshot.centeredModeExtraModifiers,
             snapProfile: snapshot.snapProfile,
-            stackMarker: snapshot.stackMarker
+            stackMarker: snapshot.stackMarker,
+            firstSnap: snapshot.firstSnap
         )
 
         defaults.set(normalized.baseModifiers.rawValue, forKey: Keys.baseModifiers)
@@ -223,6 +235,7 @@ final class SettingsStore {
         defaults.set(normalized.centeredModeExtraModifiers.rawValue, forKey: Keys.centeredModeExtraModifiers)
         defaults.set(normalized.snapProfile.rawValue, forKey: Keys.snapProfile)
         defaults.set(normalized.stackMarker.rawValue, forKey: Keys.stackMarker)
+        defaults.set(normalized.firstSnap.rawValue, forKey: Keys.firstSnap)
 
         NotificationCenter.default.post(name: .settingsDidChange, object: self)
     }
@@ -232,7 +245,8 @@ final class SettingsStore {
         reverseCycleExtraModifiers: ModifierSet,
         centeredModeExtraModifiers: ModifierSet,
         snapProfile: SnapProfile,
-        stackMarker: StackMarkerStyle
+        stackMarker: StackMarkerStyle,
+        firstSnap: FirstSnap
     ) -> AppSettingsSnapshot {
         // A stored value can carry bits this version doesn't know; on their own they would register
         // as no modifier at all, and take the bare arrow keys.
@@ -253,7 +267,8 @@ final class SettingsStore {
             reverseCycleExtraModifiers: normalizedReverse,
             centeredModeExtraModifiers: normalizedCentered,
             snapProfile: snapProfile,
-            stackMarker: stackMarker
+            stackMarker: stackMarker,
+            firstSnap: firstSnap
         )
     }
 
@@ -262,7 +277,8 @@ final class SettingsStore {
         reverseCycleExtraModifiers: [.shift],
         centeredModeExtraModifiers: [.command],
         snapProfile: .sixths,
-        stackMarker: .tabs
+        stackMarker: .tabs,
+        firstSnap: .closest
     )
 
     private static func defaultReverseExtra(for base: ModifierSet) -> ModifierSet {

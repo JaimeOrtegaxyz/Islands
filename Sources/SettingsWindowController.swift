@@ -13,6 +13,7 @@ final class SettingsWindowController: NSWindowController {
     private let centeredModePills = PillSelectorView()
     private let snapSizeSelector = SnapSizeSelector()
     private let stackMarkerPills = PillSelectorView()
+    private let firstSnapPills = PillSelectorView()
     private let launchAtLoginCheckbox = StyledCheckbox(title: "Launch at login")
     private let accessibilityStatusLabel = WhiteLabel()
     private let accessibilityButton = OutlineButton(title: "Open")
@@ -147,6 +148,11 @@ final class SettingsWindowController: NSWindowController {
                 self?.settingsStore.setStackMarker(style)
             }
         }
+        firstSnapPills.onSelect = { [weak self] raw in
+            if let firstSnap = FirstSnap(rawValue: raw) {
+                self?.settingsStore.setFirstSnap(firstSnap)
+            }
+        }
         launchAtLoginCheckbox.onToggle = { [weak self] shouldEnable in
             self?.applyLaunchAtLogin(shouldEnable)
         }
@@ -184,6 +190,7 @@ final class SettingsWindowController: NSWindowController {
 
     private func makeLayoutColumn() -> NSView {
         let snapGroup = fieldGroup(label: "Snap sizes", control: snapSizeSelector)
+        let firstSnapGroup = fieldGroup(label: "First snap", control: firstSnapPills)
 
         accessibilityStatusLabel.font = .quicksand(12, weight: .regular)
         accessibilityStatusLabel.alphaValue = 0.9
@@ -209,6 +216,7 @@ final class SettingsWindowController: NSWindowController {
         let column = NSStackView(views: [
             sectionHeader("Layout"),
             snapGroup,
+            firstSnapGroup,
             sectionHeader("System"),
             accessibilityRow,
             bottomRow,
@@ -217,8 +225,8 @@ final class SettingsWindowController: NSWindowController {
         column.alignment = .leading
         column.spacing = 18
         column.setCustomSpacing(14, after: column.arrangedSubviews[0])
-        column.setCustomSpacing(26, after: snapGroup)
-        column.setCustomSpacing(14, after: column.arrangedSubviews[2])
+        column.setCustomSpacing(26, after: firstSnapGroup)
+        column.setCustomSpacing(14, after: column.arrangedSubviews[3])
         column.setCustomSpacing(12, after: accessibilityRow)
 
         // Stretch system rows to the column's full width so Restore Defaults
@@ -307,6 +315,10 @@ final class SettingsWindowController: NSWindowController {
         stackMarkerPills.configure(
             items: StackMarkerStyle.allCases.map { PillSelectorView.Item(rawValue: $0.rawValue, title: $0.displayName) },
             selectedRawValue: settings.stackMarker.rawValue
+        )
+        firstSnapPills.configure(
+            items: FirstSnap.allCases.map { PillSelectorView.Item(rawValue: $0.rawValue, title: $0.displayName) },
+            selectedRawValue: settings.firstSnap.rawValue
         )
 
         previewLabel.stringValue = """

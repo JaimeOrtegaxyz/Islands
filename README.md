@@ -44,6 +44,7 @@ Menu bar icon → *Settings…*:
 - re-record the base modifier combo (click the chip, press keys, release)
 - pick the extra modifiers for centered mode and reverse island
 - choose snap profile
+- choose what the first press does to a window that isn't snapped yet: *Closest* keeps it near the size it has, *Full edge* fills the whole side (Right gives you full height, Up gives you full width)
 - pick the island marker: tabs (icon + title per window) or slim (a short row of dashes)
 - toggle launch at login
 - restore defaults

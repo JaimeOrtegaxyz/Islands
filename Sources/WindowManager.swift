@@ -45,6 +45,7 @@ final class WindowManager {
     private var horizontalLayout: AxisLayout
     private var verticalLayout: AxisLayout
     private var markerStyle: StackMarkerStyle
+    private var firstSnap: FirstSnap
     private let markers: StackMarkerController
     private let observer = WindowObserver()
 
@@ -161,6 +162,7 @@ final class WindowManager {
         horizontalLayout = AxisLayout.make(for: settings.snapProfile)
         verticalLayout = AxisLayout.make(for: settings.snapProfile)
         markerStyle = settings.stackMarker
+        firstSnap = settings.firstSnap
         markers = StackMarkerController(style: settings.stackMarker)
 
         markers.onSelect = { [weak self] zoneKey, windowID in
@@ -424,8 +426,11 @@ final class WindowManager {
     /// which case the first press rejoins it (`shouldRejoinStack`). An off-grid window
     /// under an arrow whose nearest-slot snap would go against the arrow is sent the way
     /// the arrow points instead (`LayoutGeometry.arrowEntry`); `onGrid: true` then means
-    /// the press steps from that slot, as if the window were on it.
-    private func resolveState(for windowID: CGWindowID, actualFrame: CGRect?, arrow: ArrowDirection?) -> (state: WindowState, onGrid: Bool) {
+    /// the press steps from that slot, as if the window were on it. Across `axis`, the one the
+    /// command works on, an off-grid window takes what the First snap setting says.
+    private func resolveState(
+        for windowID: CGWindowID, actualFrame: CGRect?, axis: ActionAxis?, arrow: ArrowDirection?
+    ) -> (state: WindowState, onGrid: Bool) {
         let tracked = winState[windowID]
 
         // Still in a zone: the prologue found it in place just now.
@@ -451,8 +456,12 @@ final class WindowManager {
         }
 
         // Off-grid: pick the snap target. Arrows keep their own axis on edge slots
-        // (see `ActionAxis`); the cross axis still snaps to whatever is nearest.
-        guard let arrow else { return (nearest, false) }
+        // (see `ActionAxis`).
+        func acrossAxis(_ state: WindowState) -> WindowState {
+            guard firstSnap == .fullEdge, let axis else { return state }
+            return axis == .horizontal ? state.spanningHeight(verticalLayout) : state.spanningWidth(horizontalLayout)
+        }
+        guard let arrow else { return (acrossAxis(nearest), false) }
         let isHorizontal = arrow.axis == .horizontal
         var target = inferred(hCentered: !isHorizontal, vCentered: isHorizontal)
         let origin = isHorizontal ? screenFrame.minX : screenFrame.minY
@@ -466,11 +475,12 @@ final class WindowManager {
             tolerance: LayoutGeometry.snapTolerance / extent
         )
         if isHorizontal { target.hIdx = entry.index } else { target.vIdx = entry.index }
-        return (target, entry.steps)
+        return (acrossAxis(target), entry.steps)
     }
 
     private func applyLatestSettings() {
         let settings = settingsStore.snapshot
+        firstSnap = settings.firstSnap
         let newLayout = AxisLayout.make(for: settings.snapProfile)
         let layoutChanged = newLayout.edgePositions.count != horizontalLayout.edgePositions.count
         let styleChanged = settings.stackMarker != markerStyle
@@ -1317,7 +1327,7 @@ final class WindowManager {
     /// Shared prologue for every window action: find the window, see whether it is still in its
     /// stack, and resolve the state the action starts from. Funneling every action through here is
     /// what guarantees `resolveState` always runs against a membership just checked.
-    private func beginAction(arrow: ArrowDirection? = nil) -> ActionContext? {
+    private func beginAction(axis: ActionAxis? = nil, arrow: ArrowDirection? = nil) -> ActionContext? {
         guard let target = actionTarget() else { return nil }
         markers.dismissSwitcher()
         // The focused window's app was asked for it just now; a pending one's wasn't.
@@ -1338,7 +1348,7 @@ final class WindowManager {
             titles[target.id] = title
         }
         let frame = snapshot.frame ?? (snapshot.presence == .unresponsive ? lastKnownFrame(of: target.id) : nil)
-        let resolved = resolveState(for: target.id, actualFrame: frame, arrow: arrow)
+        let resolved = resolveState(for: target.id, actualFrame: frame, axis: axis, arrow: arrow)
         return ActionContext(
             window: target.window, windowID: target.id, frame: frame,
             state: resolved.state, onGrid: resolved.onGrid, needsFocus: target.isPending
@@ -1427,7 +1437,7 @@ final class WindowManager {
     }
 
     private func step(_ arrow: ArrowDirection) {
-        guard let ctx = beginAction(arrow: arrow) else { return }
+        guard let ctx = beginAction(axis: arrow.axis, arrow: arrow) else { return }
         var state = ctx.state
 
         // Off-grid window whose nearest slot lies the way the arrow points: first press
@@ -1468,7 +1478,7 @@ final class WindowManager {
     func centerV(direction: CenterDirection) { center(.vertical, direction) }
 
     private func center(_ axis: ActionAxis, _ direction: CenterDirection) {
-        guard let ctx = beginAction() else { return }
+        guard let ctx = beginAction(axis: axis) else { return }
         var state = ctx.state
         let isHorizontal = axis == .horizontal
         let layout = isHorizontal ? horizontalLayout : verticalLayout
