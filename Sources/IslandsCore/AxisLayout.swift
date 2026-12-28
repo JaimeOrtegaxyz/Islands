@@ -56,6 +56,24 @@ public struct WindowState {
         self.settledFrame = settledFrame
     }
 
+    /// This state with the window as wide as the screen.
+    public func spanningWidth(_ horizontal: AxisLayout) -> WindowState {
+        var state = self
+        state.hIdx = horizontal.fullEdgeIndex
+        state.hCentered = false
+        state.hCenterIdx = 1
+        return state
+    }
+
+    /// This state with the window as tall as the screen.
+    public func spanningHeight(_ vertical: AxisLayout) -> WindowState {
+        var state = self
+        state.vIdx = vertical.fullEdgeIndex
+        state.vCentered = false
+        state.vCenterIdx = 1
+        return state
+    }
+
     /// Names the slot this state occupies. States that cover the same rectangle share a key:
     /// full size exists both as an edge slot and as the first centered slot, and two
     /// full-size windows belong in one stack however each got there.

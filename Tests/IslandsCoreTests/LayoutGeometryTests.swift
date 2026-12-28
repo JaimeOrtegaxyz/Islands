@@ -201,6 +201,38 @@ import Testing
         #expect(edgeOnly.hIdx == 2)
     }
 
+    // MARK: First snap
+
+    @Test func spanningHeightKeepsTheWidth() {
+        // A small window near the top right: Right with Full edge fills that side.
+        let nearest = LayoutGeometry.nearestState(
+            for: CGRect(x: 820, y: 230, width: 270, height: 210), horizontal: h, vertical: v, screenFrame: screen
+        )
+        #expect(nearest.vIdx != v.fullEdgeIndex || nearest.vCentered)
+        expectRect(frame(nearest.spanningHeight(v)), x: 850, y: 200, width: 250, height: 800)
+    }
+
+    @Test func spanningWidthKeepsTheHeight() {
+        let nearest = LayoutGeometry.nearestState(
+            for: CGRect(x: 820, y: 230, width: 270, height: 210), horizontal: h, vertical: v, screenFrame: screen
+        )
+        expectRect(frame(nearest.spanningWidth(h)), x: 100, y: 200, width: 1000, height: 200)
+    }
+
+    @Test func spanningLeavesCenteredModeOnThatAxisOnly() {
+        var state = WindowState(hIdx: 2, vIdx: 1)
+        state.hCentered = true
+        state.hCenterIdx = 3
+        state.vCentered = true
+        state.vCenterIdx = 2
+        let tall = state.spanningHeight(v)
+        #expect(!tall.vCentered && tall.vCenterIdx == 1 && tall.vIdx == v.fullEdgeIndex)
+        #expect(tall.hCentered && tall.hCenterIdx == 3 && tall.hIdx == 2)
+        // The slot has to match a window that got to full height any other way, or they won't stack.
+        #expect(WindowState(hIdx: 1, vIdx: 1).spanningHeight(v).slotKey(horizontal: h, vertical: v)
+            == WindowState(hIdx: 1, vIdx: v.fullEdgeIndex).slotKey(horizontal: h, vertical: v))
+    }
+
     // MARK: On-slot predicate
 
     @Test func framesApproximatelyEqualHonorsTolerance() {
