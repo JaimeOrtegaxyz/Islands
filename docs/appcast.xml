@@ -5,6 +5,56 @@
         <link>https://jaimeortegaxyz.github.io/Islands/appcast.xml</link>
         <description>Updates for Islands — a native Swift window manager for macOS.</description>
         <language>en</language>
+        <!-- 0.2.0 is listed twice. On macOS 26, copies older than 0.2.0 can't install an
+             update by themselves, so there they get a "Learn More" button that opens the
+             release page. Keep macOS 26 split like this for as long as they may be around. -->
+        <item>
+            <title>v0.2.0</title>
+            <link>https://github.com/JaimeOrtegaxyz/Islands/releases/tag/v0.2.0</link>
+            <sparkle:version>0.2.0</sparkle:version>
+            <sparkle:shortVersionString>0.2.0</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+            <sparkle:maximumSystemVersion>25.99</sparkle:maximumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <pubDate>Tue, 29 Dec 2026 02:49:33 +0000</pubDate>
+            <description><![CDATA[
+                <ul>
+                    <li>Islands have tabs on top now, with each window's icon and title. Click one to switch, drag it to reorder.</li>
+                    <li>Tabs too much? There's a Slim style in Settings.</li>
+                    <li>No more flicker when you switch, and islands hold when the Mac sleeps or you lock the screen.</li>
+                    <li>The first arrow press on a window you haven't snapped yet now picks the spot closest to its size. For full height or width like before: Settings &rarr; First snap &rarr; Full edge.</li>
+                </ul>
+            ]]></description>
+            <enclosure
+                url="https://github.com/JaimeOrtegaxyz/Islands/releases/download/v0.2.0/Islands-0.2.0.dmg"
+                type="application/x-apple-diskimage"
+                sparkle:edSignature="/lzMemx8ysoBkOltrtkkMEKuRZFXxvsuhfNffOgX13wPMEmK0FJgxQmIYiHGC8O+8ROh8L6lN7q8Le7CaghICQ==" length="7505675" />
+        </item>
+        <item>
+            <title>v0.2.0</title>
+            <link>https://github.com/JaimeOrtegaxyz/Islands/releases/tag/v0.2.0</link>
+            <sparkle:version>0.2.0</sparkle:version>
+            <sparkle:shortVersionString>0.2.0</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <sparkle:informationalUpdate>
+                <sparkle:version>0.1.35</sparkle:version>
+                <sparkle:belowVersion>0.2.0</sparkle:belowVersion>
+            </sparkle:informationalUpdate>
+            <pubDate>Tue, 29 Dec 2026 02:49:33 +0000</pubDate>
+            <description><![CDATA[
+                <ul>
+                    <li>Islands have tabs on top now, with each window's icon and title. Click one to switch, drag it to reorder.</li>
+                    <li>Tabs too much? There's a Slim style in Settings.</li>
+                    <li>No more flicker when you switch, and islands hold when the Mac sleeps or you lock the screen.</li>
+                    <li>The first arrow press on a window you haven't snapped yet now picks the spot closest to its size. For full height or width like before: Settings &rarr; First snap &rarr; Full edge.</li>
+                </ul>
+            ]]></description>
+            <enclosure
+                url="https://github.com/JaimeOrtegaxyz/Islands/releases/download/v0.2.0/Islands-0.2.0.dmg"
+                type="application/x-apple-diskimage"
+                sparkle:edSignature="/lzMemx8ysoBkOltrtkkMEKuRZFXxvsuhfNffOgX13wPMEmK0FJgxQmIYiHGC8O+8ROh8L6lN7q8Le7CaghICQ==" length="7505675" />
+        </item>
         <item>
             <title>v0.1.35</title>
             <link>https://github.com/JaimeOrtegaxyz/Islands/releases/tag/v0.1.35</link>
