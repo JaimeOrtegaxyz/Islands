@@ -1,6 +1,6 @@
 import React from "react";
 import { interpolate } from "remotion";
-import { QUICKSAND_FAMILY, ensureQuicksand } from "../fonts";
+import { QUICKSAND_FAMILY, ensureQuicksand } from "../../fonts";
 import { CAPTIONS, INTRO, OUTRO, type Panel, type Caption } from "../timeline";
 
 // Quick crossfade — text fades in and out in place. No motion.

@@ -73,4 +73,6 @@ Carbon global hotkey  ->  HotkeyManager  ->  WindowManager  ->  WindowEngine  ->
 
 ## `remotion/`
 
-A standalone TypeScript/React (Remotion + Bun) project that renders the README demo video. **Unrelated to the app build** — don't pull it into Swift work. `cd remotion && bun install && bun run render`.
+The films that present Islands (Remotion + Bun), one folder per version, each with a `MAKING.md`. Start with `remotion/README.md`, also when asked for a new film. **Unrelated to the app build**: don't pull it into Swift work.
+
+Three files look unused and aren't: `docs/islands.mp4` has a public address, `docs/releases/v0.1.35.png` is shown on the 0.1.35 release page, and `Resources/video-islands.mp4` plays on the welcome screen.
