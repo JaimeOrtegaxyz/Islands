@@ -1,6 +1,6 @@
 # Making the 0.2.0 film
 
-*Some windows just belong together.* Made in December 2026 for the release that turned stacks into islands: tabs above the windows, a slim version with dashes, and a quick switcher.
+*Some windows just belong together.* Made in December 2026 for the release that gave islands a new look: tabs above the windows, a slim version with dashes, and a quick switcher.
 
 ## Idea
 
