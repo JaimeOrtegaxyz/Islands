@@ -4,7 +4,9 @@
   "private": true,
   "scripts": {
     "dev": "remotion studio src/Root.tsx",
-    "render": "remotion render src/Root.tsx IslandsDemo out/islands-demo.mp4 --codec=h264 --crf=18"
+    "check": "tsc --noEmit",
+    "render:v0.1": "remotion render src/Root.tsx IslandsDemo out/islands-v0.1.mp4 --codec=h264 --crf=18",
+    "render:v0.2": "remotion render src/Root.tsx IslandsRelease out/islands-0.2.0.mov --codec=h264 --crf=16 --image-format=png --color-space=bt709 --audio-codec=pcm-16 --concurrency=2 && ffmpeg -y -v error -i out/islands-0.2.0.mov -c:v copy -c:a aac -b:a 192k -movflags +faststart out/islands-0.2.0.mp4"
   },
   "dependencies": {
     "@remotion/cli": "4.0.525",

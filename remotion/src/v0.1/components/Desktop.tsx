@@ -1,6 +1,6 @@
 import React from "react";
 import { AbsoluteFill, Img, staticFile } from "remotion";
-import { QUICKSAND_FAMILY, ensureQuicksand } from "../fonts";
+import { QUICKSAND_FAMILY, ensureQuicksand } from "../../fonts";
 
 // Canvas: 2940 × 1260 white. Desktop sits in the upper portion; the lower
 // 220px is reserved for caption text + keycap row, so they never crowd the
@@ -47,7 +47,7 @@ export const Desktop: React.FC<{
         }}
       >
           <Img
-            src={staticFile("wallpaper.png")}
+            src={staticFile("v0.1/wallpaper.png")}
             style={{
               position: "absolute",
               left: 0,
